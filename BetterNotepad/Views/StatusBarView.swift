@@ -10,6 +10,10 @@ final class StatusModel: ObservableObject {
     @Published var lineEnding = LineEnding.lf
     @Published var encoding = TextEncodingKind.utf8
     @Published var mode = DocumentMode.plain
+    /// The script error to show ("Line 4: Missing closing '}'…"), or empty.
+    @Published var problem = ""
+    @Published var problemIsWarning = false
+    var onShowProblem: (() -> Void)?
     var onChooseMode: ((DocumentMode) -> Void)?
 
     var onChooseLineEnding: ((LineEnding) -> Void)?
@@ -27,6 +31,21 @@ struct StatusBarView: View {
                 if !model.selection.isEmpty {
                     separator
                     cell(model.selection)
+                }
+                if !model.problem.isEmpty {
+                    separator
+                    Button { model.onShowProblem?() } label: {
+                        Label(model.problem, systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color(nsColor: model.problemIsWarning ? .systemOrange : .systemRed))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 8)
+                    .layoutPriority(-1)
+                    .help(model.problem + "\nClick to go to the next one (⌥⌘E)")
                 }
                 Spacer(minLength: 8)
                 cell(model.lines)

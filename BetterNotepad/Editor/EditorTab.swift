@@ -49,6 +49,11 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
     var markdownEnabled: Bool { mode == .markdown }
     /// The script split into tokens, kept up to date while typing (PowerShell tabs only).
     private(set) var powerShellCode = PowerShellLexer.Result()
+    /// Mistakes PowerShell found in the script, in text order. Refreshed shortly after each edit.
+    private(set) var problems: [ScriptProblem] = []
+    private var checkWork: DispatchWorkItem?
+    /// The parser's answer for the text as it is now; nil while waiting for one.
+    private var syntaxProblems: [ScriptProblem]?
     /// The user picked the encoding, so saving must not adjust it.
     var encodingIsChosen = false
     /// The rendered preview pane is showing beside the editor.
@@ -57,6 +62,8 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
     private var preview: MarkdownPreviewView?
     private var previewWork: DispatchWorkItem?
     private var fenceCount = 0
+    /// Text changed since it was last formatted or colored, and by how much its length changed.
+    private var unstyledEdit: (range: NSRange, delta: Int)?
 
     var onTextChange: ((EditorTab) -> Void)?
     var onSelectionChange: ((EditorTab) -> Void)?
@@ -143,7 +150,6 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
 
         let nc = NotificationCenter.default
         if let storage = tv.textStorage {
-            // Markdown styling is applied while the edit is processed, so it is drawn in the same pass.
             observers.append(nc.addObserver(forName: NSTextStorage.willProcessEditingNotification,
                                             object: storage, queue: nil) { [weak self] _ in
                 MainActor.assumeIsolated { self?.textStorageWillProcessEditing() }
@@ -206,7 +212,13 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
             scrollView.rulersVisible = p.showLineNumbers
         }
         applySpellCheck()
+        if checksErrors != p.checkPowerShell {
+            checksErrors = p.checkPowerShell
+            if checksErrors { scheduleErrorCheck() } else { showProblems([]) }
+        }
     }
+
+    private var checksErrors = true
 
     /// Scripts are never spell checked: nearly every word would be underlined.
     private func applySpellCheck() {
@@ -260,6 +272,7 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
     }
 
     func textDidChange(_ notification: Notification) {
+        styleAfterEdit()
         noteUserEdit()
     }
 
@@ -294,14 +307,36 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
     }
 
     private func textStorageWillProcessEditing() {
+        guard mode != .plain, let storage = textView.textStorage,
+              storage.editedMask.contains(.editedCharacters) else { return }
+        // Only note what changed. Restyling here would widen the edit to whole lines, and the text
+        // view then puts the caret at the end of it: on the next line.
+        let edited = storage.editedRange, delta = storage.changeInLength
+        if let earlier = unstyledEdit {
+            let start = min(earlier.range.location, edited.location)
+            let end = max(NSMaxRange(earlier.range) + max(delta, 0), NSMaxRange(edited))
+            unstyledEdit = (NSRange(location: start, length: end - start), earlier.delta + delta)
+        } else {
+            unstyledEdit = (edited, delta)
+        }
+    }
+
+    /// Formats or colors what was just typed: after the edit, but before it is drawn.
+    private func styleAfterEdit() {
+        // While an accent or an input method is being composed, wait for the result.
+        guard let storage = textView.textStorage, !textView.hasMarkedText(), let edit = unstyledEdit else { return }
+        unstyledEdit = nil
+        let start = min(edit.range.location, storage.length)
+        let edited = NSRange(location: start, length: min(edit.range.length, storage.length - start))
+        storage.beginEditing()
+        defer { storage.endEditing() }
         if mode == .powerShell {
-            colorScriptAfterEdit()
+            colorScript(edited: edited, delta: edit.delta)
             return
         }
-        guard markdownEnabled, let storage = textView.textStorage, storage.editedMask.contains(.editedCharacters),
-              storage.length <= MarkdownStyler.maxStyledLength else { return }
+        guard markdownEnabled, storage.length <= MarkdownStyler.maxStyledLength else { return }
         let text = storage.mutableString
-        var range = storage.editedRange
+        var range = edited
         let count = MarkdownStyler.fenceCount(in: text)
         if count != fenceCount {
             // A code fence opened or closed: everything below may have changed.
@@ -313,8 +348,8 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
                              paragraph: textView.defaultParagraphStyle)
     }
 
-    private func colorScriptAfterEdit() {
-        guard let storage = textView.textStorage, storage.editedMask.contains(.editedCharacters) else { return }
+    private func colorScript(edited: NSRange, delta: Int) {
+        guard let storage = textView.textStorage else { return }
         let font = appliedFont ?? Preferences.shared.editorFont
         let old = powerShellCode.tokens
         guard storage.length <= PowerShellStyler.maxStyledLength else {
@@ -326,8 +361,8 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
         }
         let text = storage.mutableString
         powerShellCode = PowerShellLexer.lex(text)
-        let range = PowerShellStyler.changedRange(old: old, new: powerShellCode.tokens, edited: storage.editedRange,
-                                                  delta: storage.changeInLength, text: text)
+        let range = PowerShellStyler.changedRange(old: old, new: powerShellCode.tokens, edited: edited,
+                                                  delta: delta, text: text)
         PowerShellStyler.style(storage, tokens: powerShellCode.tokens, range: range, base: font,
                                paragraph: textView.defaultParagraphStyle)
     }
@@ -341,10 +376,12 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
     /// Marks the tab modified and schedules an autosave (also used for programmatic edits).
     func noteUserEdit() {
         editGeneration += 1
+        syntaxProblems = nil
         if !isDirty { isDirty = true }
         if fileURL == nil { refreshTitle() }
         scheduleAutosave()
         if previewVisible { schedulePreviewUpdate() }
+        scheduleErrorCheck()
         onTextChange?(self)
     }
 
@@ -355,6 +392,8 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
         mode = newMode
         restyleAll()
         applySpellCheck()
+        showProblems([])
+        scheduleErrorCheck()
         if newMode != .markdown, previewVisible { setPreviewVisible(false) }
         if fileURL == nil { refreshTitle() }
         onModeChange?(self)
@@ -403,6 +442,8 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
         guard let storage = textView.textStorage else { return }
         let font = appliedFont ?? Preferences.shared.editorFont
         let paragraph = textView.defaultParagraphStyle
+        defer { markProblems() }
+        unstyledEdit = nil
         powerShellCode = PowerShellLexer.Result()
         storage.beginEditing()
         if mode == .powerShell, storage.length <= PowerShellStyler.maxStyledLength {
@@ -454,6 +495,73 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
     private func applyDefaultMode(for url: URL?) {
         setMode(Self.defaultMode(for: url))
         setPreviewVisible(markdownEnabled && Preferences.shared.markdownPreviewByDefault)
+    }
+
+    // MARK: - PowerShell errors
+
+    /// Checks the script once typing pauses. Tabs that aren't showing wait until they are selected.
+    func scheduleErrorCheck() {
+        checkWork?.cancel()
+        checkWork = nil
+        guard mode == .powerShell, checksErrors, textView.window != nil,
+              length <= PowerShellStyler.maxStyledLength else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let generation = self.editGeneration
+                self.syntaxProblems = nil
+                guard PowerShellChecker.isAvailable else {
+                    self.showProblems(self.unknownCommands())
+                    return
+                }
+                PowerShellChecker.shared.check(self.text) { [weak self] found in
+                    // Edited again meanwhile: the next check is already on its way.
+                    guard let self, self.mode == .powerShell, self.checksErrors,
+                          self.editGeneration == generation else { return }
+                    self.syntaxProblems = found
+                    self.showProblems(found + self.unknownCommands())
+                }
+            }
+        }
+        checkWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
+    private func unknownCommands() -> [ScriptProblem] {
+        PowerShellCommandNames.unknown(in: nsText, tokens: powerShellCode.tokens)
+    }
+
+    /// More commands became known: some warnings may no longer apply.
+    func recheckCommands() {
+        guard mode == .powerShell, checksErrors, let syntaxProblems else { return }
+        showProblems(syntaxProblems + unknownCommands())
+    }
+
+    private func showProblems(_ found: [ScriptProblem]) {
+        let sorted = found.sorted { $0.range.location < $1.range.location }
+        let changed = sorted != problems
+        problems = sorted
+        markProblems()   // even if unchanged: editing the line removed its underline
+        if changed { onModeChange?(self) }
+    }
+
+    /// Underlines the problems. Only display attributes change, so the text and undo are untouched.
+    private func markProblems() {
+        guard let storage = textView.textStorage, mode == .powerShell else { return }
+        let all = NSRange(location: 0, length: storage.length)
+        storage.beginEditing()
+        // Only touch what is underlined now, so a long script isn't laid out again.
+        var old: [NSRange] = []
+        storage.enumerateAttribute(.underlineStyle, in: all) { value, range, _ in if value != nil { old.append(range) } }
+        for range in old {
+            for key in [NSAttributedString.Key.underlineStyle, .underlineColor, .toolTip] { storage.removeAttribute(key, range: range) }
+        }
+        for problem in problems {
+            storage.addAttributes([.underlineStyle: NSUnderlineStyle.thick.rawValue,
+                                   .underlineColor: problem.isWarning ? NSColor.systemOrange : .systemRed, .toolTip: problem.message],
+                                  range: NSIntersectionRange(problem.range, all))
+        }
+        storage.endEditing()
     }
 
     // MARK: - Encoding and line endings
@@ -553,6 +661,9 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
         textView.textStorage?.setAttributedString(NSAttributedString(string: s, attributes: attrs))
         if mode != .plain { restyleAll() }
         if previewVisible { updatePreviewNow() }
+        problems = []
+        syntaxProblems = nil
+        scheduleErrorCheck()
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         tabUndoManager.removeAllActions()
         ruler.needsDisplay = true
@@ -671,6 +782,7 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
 
     /// Called when the tab is closed for good.
     func discard() {
+        checkWork?.cancel()
         autosaveWork?.cancel()
         autosaveWork = nil
         SessionStore.shared.removeBackup(id: id)

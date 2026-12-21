@@ -79,6 +79,16 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            Section("PowerShell") {
+                Toggle("Check scripts for mistakes while editing", isOn: $prefs.checkPowerShell)
+                Text(PowerShellChecker.isAvailable
+                     ? "Errors are underlined in red and commands that look misspelled in orange. Scripts are only read, never run."
+                     : "Commands that look misspelled are underlined in orange. To check for other errors too, install PowerShell for Mac and reopen Better Notepad.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             Section("Tabs") {
                 Picker("Dragging a tab to Finder or the Desktop", selection: $prefs.tabDropAction) {
                     ForEach(TabDropAction.allCases) { Text($0.title).tag($0) }

@@ -12,7 +12,9 @@
 		0783EE243175076F4B8CB264 /* MarkdownPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 725AF4D42547834E29A8BAD6 /* MarkdownPreview.swift */; };
 		0C2A09AD516FC3C044F66735 /* FindBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EC62702161EA179A4D29739 /* FindBarView.swift */; };
 		0FA75CDCA0478007562D8090 /* RecentFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 311F98DEC3AB6D878996F774 /* RecentFiles.swift */; };
+		16089C2DE954A772820F58A5 /* PowerShellCommandNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5E2B3CE78CB790F20591E71 /* PowerShellCommandNames.swift */; };
 		1B5C440467E5C9E137FB5815 /* Markdown in Frameworks */ = {isa = PBXBuildFile; productRef = 44BE84256139FBD6B5DE799C /* Markdown */; };
+		2279117D4ED8416D3E2838CF /* PowerShellChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9133037755A6CC270BFED10D /* PowerShellChecker.swift */; };
 		24D6415BCAADA1072D0BC2CF /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2109193A4F602BC83B8B12F5 /* SessionStore.swift */; };
 		2908B987E20EC87184748CC9 /* TextFileFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6991893C371ABB03C37A6694 /* TextFileFormat.swift */; };
 		4EE8FFFF4447C7820648A57E /* MainWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F66F800B61B159E06FCC62E /* MainWindowController.swift */; };
@@ -24,6 +26,7 @@
 		7BA79A041BBA7534D9F4A64B /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11D61BE6A85391CBB2C308E8 /* main.swift */; };
 		7CF07A4A9218974AC8447871 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F070A63CA7219264C5EAF20B /* AppDelegate.swift */; };
 		90C8A479C6B9FB2FE434C837 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 20DF7728A3ED1566A659926B /* Sparkle */; };
+		97D87A0A1D0207CE6FA715EE /* PowerShellCheck.ps1 in Resources */ = {isa = PBXBuildFile; fileRef = CA37BF60FD05BD0D626E3AD3 /* PowerShellCheck.ps1 */; };
 		9A7BA658E53CDF76F5FBBAC4 /* StatusBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DCE7BB97A94724F8421E390 /* StatusBarView.swift */; };
 		9BD3D09F105A921BB3440F05 /* PowerShellFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23C443BDA11B14E23A0BA033 /* PowerShellFormatter.swift */; };
 		A3B60B0F751BE65507B163B0 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4607ED5561407D0244DE606C /* Theme.swift */; };
@@ -34,6 +37,7 @@
 		B5F4A1C17073C0CB6B516490 /* PowerShellCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F023E3DA60B67DE86E2C757 /* PowerShellCommands.swift */; };
 		C4B290C844AEC3C3E6849DFE /* NotepadTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28B3E67C7B493A1FCFAA9D47 /* NotepadTextView.swift */; };
 		CB4EAF392F89D62B8F1901E4 /* PrintRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A66150EA72D4B241B65C0DA4 /* PrintRenderer.swift */; };
+		DA60BDDF62EA7D65BFFBA977 /* PowerShellCommandNames.txt in Resources */ = {isa = PBXBuildFile; fileRef = DF386887814575927C6963F8 /* PowerShellCommandNames.txt */; };
 		E0EA74510E76E50E05254EC6 /* TextSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 958584096D6666FA88879436 /* TextSearch.swift */; };
 		E62147CEA37842D63A810EB5 /* MainMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D4F6039B4388B3A83441D36 /* MainMenu.swift */; };
 		E8101ED8D5866EBC189B2D0A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B6A8DED7C95DF1823E959BCA /* Assets.xcassets */; };
@@ -59,6 +63,7 @@
 		725AF4D42547834E29A8BAD6 /* MarkdownPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownPreview.swift; sourceTree = "<group>"; };
 		7EC62702161EA179A4D29739 /* FindBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FindBarView.swift; sourceTree = "<group>"; };
 		87155649B860E09065B8164F /* LineNumberRulerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LineNumberRulerView.swift; sourceTree = "<group>"; };
+		9133037755A6CC270BFED10D /* PowerShellChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerShellChecker.swift; sourceTree = "<group>"; };
 		958584096D6666FA88879436 /* TextSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextSearch.swift; sourceTree = "<group>"; };
 		959DAC25AD8D181FFEFB25F9 /* LineIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LineIndex.swift; sourceTree = "<group>"; };
 		9E10FF4BE40EB653F9DDF3D5 /* BetterNotepad.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BetterNotepad.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -68,9 +73,12 @@
 		B7C424A220DC63D997B4DEE1 /* Diagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diagnostics.swift; sourceTree = "<group>"; };
 		C45B31FB429DA5D9BED54DCD /* PowerShellLexer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerShellLexer.swift; sourceTree = "<group>"; };
 		C88A4864E479C8BA6B99DB0E /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
+		CA37BF60FD05BD0D626E3AD3 /* PowerShellCheck.ps1 */ = {isa = PBXFileReference; path = PowerShellCheck.ps1; sourceTree = "<group>"; };
+		DF386887814575927C6963F8 /* PowerShellCommandNames.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = PowerShellCommandNames.txt; sourceTree = "<group>"; };
 		E23BB1B4D8A8BA26DA2970B3 /* MarkdownToolbarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownToolbarView.swift; sourceTree = "<group>"; };
 		E5AB676C97BD91EA20904A1C /* MarkdownStyler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownStyler.swift; sourceTree = "<group>"; };
 		F070A63CA7219264C5EAF20B /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		F5E2B3CE78CB790F20591E71 /* PowerShellCommandNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerShellCommandNames.swift; sourceTree = "<group>"; };
 		F902C380523132475AA9128B /* TabDragSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabDragSource.swift; sourceTree = "<group>"; };
 		FAA75AEC1327D716CF5D6076 /* MarkdownCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownCommands.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -97,6 +105,10 @@
 				725AF4D42547834E29A8BAD6 /* MarkdownPreview.swift */,
 				E5AB676C97BD91EA20904A1C /* MarkdownStyler.swift */,
 				28B3E67C7B493A1FCFAA9D47 /* NotepadTextView.swift */,
+				CA37BF60FD05BD0D626E3AD3 /* PowerShellCheck.ps1 */,
+				9133037755A6CC270BFED10D /* PowerShellChecker.swift */,
+				F5E2B3CE78CB790F20591E71 /* PowerShellCommandNames.swift */,
+				DF386887814575927C6963F8 /* PowerShellCommandNames.txt */,
 				5F023E3DA60B67DE86E2C757 /* PowerShellCommands.swift */,
 				23C443BDA11B14E23A0BA033 /* PowerShellFormatter.swift */,
 				C45B31FB429DA5D9BED54DCD /* PowerShellLexer.swift */,
@@ -248,6 +260,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				E8101ED8D5866EBC189B2D0A /* Assets.xcassets in Resources */,
+				97D87A0A1D0207CE6FA715EE /* PowerShellCheck.ps1 in Resources */,
+				DA60BDDF62EA7D65BFFBA977 /* PowerShellCommandNames.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -271,6 +285,8 @@
 				6A1B0F4A77149B25DA5109E7 /* MarkdownStyler.swift in Sources */,
 				A76C1DCA88237653F4732437 /* MarkdownToolbarView.swift in Sources */,
 				C4B290C844AEC3C3E6849DFE /* NotepadTextView.swift in Sources */,
+				2279117D4ED8416D3E2838CF /* PowerShellChecker.swift in Sources */,
+				16089C2DE954A772820F58A5 /* PowerShellCommandNames.swift in Sources */,
 				B5F4A1C17073C0CB6B516490 /* PowerShellCommands.swift in Sources */,
 				9BD3D09F105A921BB3440F05 /* PowerShellFormatter.swift in Sources */,
 				FB691743E00537F7C5BB57EE /* PowerShellLexer.swift in Sources */,
@@ -357,7 +373,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = Z6U97H9M93;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -367,7 +383,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.3;
+				MARKETING_VERSION = 1.4;
 				OTHER_CODE_SIGN_FLAGS = "--timestamp";
 				PRODUCT_BUNDLE_IDENTIFIER = com.csioly.betternotepad;
 				PRODUCT_NAME = "Better Notepad";
@@ -446,7 +462,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = NO;
@@ -456,7 +472,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.3;
+				MARKETING_VERSION = 1.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.csioly.betternotepad;
 				PRODUCT_NAME = "Better Notepad";
 				SDKROOT = macosx;

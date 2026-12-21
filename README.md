@@ -24,6 +24,11 @@ check for updates automatically.
   and get automatic indenting. **Format → Format Script** (⌥⌘I) re-indents a script and trims trailing spaces without
   touching strings, here-strings or block comments. New scripts are saved as UTF-8 with BOM and CRLF, which Windows
   PowerShell 5.1 reads correctly.
+- Misspelled PowerShell commands are underlined in orange with a suggestion (`Get-Proccess` → `Get-Process`). Commands that
+  are merely unknown aren't flagged, since they may come from a module this Mac doesn't have.
+- PowerShell error check: with [PowerShell for Mac](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-macos)
+  installed, mistakes such as a missing brace are underlined, with the message in the status bar (⌥⌘E goes to the next one).
+  Scripts are parsed by PowerShell 7 and never run, so newer syntax that Windows PowerShell 5.1 lacks isn't flagged.
 - Find & Replace (match case, whole word), Go to Line, Insert Time/Date (F5)
 - Keeps each file's encoding and line endings; change either from the status bar or in Save As
 - Print and Page Setup, word wrap, optional line numbers, zoom (keys or pinch), spell check
@@ -47,7 +52,8 @@ BetterNotepad/
              LineNumberRulerView (gutter), MarkdownStyler (in-editor formatting), MarkdownCommands
              (toolbar actions, list continuation), MarkdownPreview (HTML renderer + WKWebView pane),
              PowerShellLexer (tokenizer), PowerShellStyler (colors), PowerShellFormatter (re-indenting),
-             PowerShellCommands (editing help)
+             PowerShellCommands (editing help), PowerShellChecker + PowerShellCheck.ps1 (error check),
+             PowerShellCommandNames (misspelled commands; names in the .txt beside it)
   Window/    MainWindowController (one window: tabs, file actions, find/replace, printing), PrintRenderer
   Views/     TabBarView, FindBarView, StatusBarView, SettingsView (SwiftUI), Theme (light/dark colors)
 ```
@@ -110,6 +116,7 @@ Save / Don't Save / Cancel for tabs with unsaved changes.
 | Heading 1–3 / Normal text | ⌥⌘1–3 / ⌥⌘0 |
 | Bulleted / Numbered list / Checklist / Quote | ⇧⌘8 / ⇧⌘7 / ⇧⌘9 / ⇧⌘' |
 | Format PowerShell script | ⌥⌘I |
+| Next PowerShell problem | ⌥⌘E |
 | Comment / uncomment script lines | ⌘/ |
 | Indent / outdent script lines | ⌘] / ⌘[, or Tab / ⇧Tab |
 | Settings | ⌘, |

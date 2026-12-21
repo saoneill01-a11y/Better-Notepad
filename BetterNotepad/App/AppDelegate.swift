@@ -44,6 +44,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        PowerShellChecker.shared.onCommandsChange = { [weak self] in
+            self?.windowControllers.forEach { $0.tabManager.tabs.forEach { $0.recheckCommands() } }
+        }
         let key = lastActiveController
         for controller in windowControllers where controller !== key {
             controller.showWindow(nil)
@@ -71,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func applicationWillTerminate(_ notification: Notification) {
         persistEverything()
+        PowerShellChecker.shared.stop()
     }
 
     func applicationDidResignActive(_ notification: Notification) {

@@ -128,6 +128,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
 
         status.onChooseEncoding = { [weak self] in self?.chooseEncoding($0) }
         status.onChooseLineEnding = { [weak self] in self?.chooseLineEnding($0) }
+        status.onShowProblem = { [weak self] in self?.showNextProblem(nil) }
         status.onChooseMode = { [weak self] mode in self?.currentTab?.chooseMode(mode) }
 
         markdownBar.onCommand = { [weak self] command in self?.performMarkdown(command) }
@@ -200,6 +201,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         updateWindowTitle()
         updateStatus()
         updateMarkdownBar()
+        tab.scheduleErrorCheck()
         if tab.hasPendingViewState {
             DispatchQueue.main.async { [weak tab] in tab?.applyPendingViewStateIfNeeded() }
         }
@@ -530,6 +532,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         if status.lineEnding != tab.lineEnding { status.lineEnding = tab.lineEnding }
         if status.encoding != tab.encoding { status.encoding = tab.encoding }
         if status.mode != tab.mode { status.mode = tab.mode }
+        let (problem, isWarning) = problemText(for: tab, caretLine: line)
+        if status.problem != problem { status.problem = problem }
+        if status.problemIsWarning != isWarning { status.problemIsWarning = isWarning }
     }
 
     // MARK: - Encoding and line endings
@@ -753,6 +758,26 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         guard let tab = currentTab, tab.mode == .powerShell else { return }
         window?.makeFirstResponder(tab.textView)
         tab.formatScript()
+    }
+
+    /// The error on the caret's line, or else the first one, with how many there are.
+    private func problemText(for tab: EditorTab, caretLine: Int) -> (String, isWarning: Bool) {
+        func line(_ p: ScriptProblem) -> Int { tab.lineIndex.lineNumber(at: min(p.range.location, tab.length)) }
+        guard let shown = tab.problems.first(where: { line($0) == caretLine }) ?? tab.problems.first else { return ("", false) }
+        let count = tab.problems.count
+        return ((count > 1 ? "\(count) problems. " : "") + "Line \(line(shown) + 1): \(shown.message)", shown.isWarning)
+    }
+
+    /// Selects the next error after the caret, going round to the first.
+    @objc func showNextProblem(_ sender: Any?) {
+        guard let tab = currentTab else { return }
+        let caret = tab.textView.selectedRange().location
+        guard let next = tab.problems.first(where: { $0.range.location > caret }) ?? tab.problems.first else { return }
+        let all = NSRange(location: 0, length: tab.length)
+        let range = NSIntersectionRange(next.range, all)
+        window?.makeFirstResponder(tab.textView)
+        tab.textView.setSelectedRange(range)
+        tab.textView.scrollRangeToVisible(range)
     }
 
     @objc func toggleComment(_ sender: Any?) {
@@ -983,6 +1008,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         case #selector(togglePowerShell(_:)):
             item.state = currentTab?.mode == .powerShell ? .on : .off
             return currentTab != nil
+        case #selector(showNextProblem(_:)):
+            return currentTab?.problems.isEmpty == false
         case #selector(formatScript(_:)), #selector(toggleComment(_:)), #selector(increaseIndent(_:)),
              #selector(decreaseIndent(_:)):
             return currentTab?.mode == .powerShell

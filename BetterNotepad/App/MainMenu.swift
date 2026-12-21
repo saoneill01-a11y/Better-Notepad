@@ -103,6 +103,7 @@ enum MainMenuBuilder {
         scriptNote.isEnabled = false
         format.addItem(scriptNote)
         format.addItem(item("Format Script", #selector(MainWindowController.formatScript(_:)), "i", [.command, .option]))
+        format.addItem(item("Next Problem", #selector(MainWindowController.showNextProblem(_:)), "e", [.command, .option]))
         format.addItem(item("Toggle Comment", #selector(MainWindowController.toggleComment(_:)), "/"))
         format.addItem(item("Increase Indent", #selector(MainWindowController.increaseIndent(_:)), "]"))
         format.addItem(item("Decrease Indent", #selector(MainWindowController.decreaseIndent(_:)), "["))

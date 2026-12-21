@@ -21,6 +21,8 @@ extension AppDelegate {
                 case "merge": self.diagMerge()
                 case "markdown": self.diagMarkdown(dir: env["BN_DIAG_OUT"] ?? "/tmp")
                 case "powershell": self.diagPowerShell(dir: env["BN_DIAG_OUT"] ?? "/tmp", file: env["BN_DIAG_FILE"] ?? "")
+                case "caret": self.diagCaret()
+                case "check": self.diagCheck(dir: env["BN_DIAG_OUT"] ?? "/tmp")
                 case "showcase": self.diagShowcase(out: env["BN_DIAG_OUT"] ?? "/tmp/bn.png", file: env["BN_DIAG_FILE"])
                 case "tabmove": self.diagTabMove()
                 case "print": self.diagPrint(out: env["BN_DIAG_OUT"] ?? "/tmp/bn.pdf")
@@ -28,7 +30,7 @@ extension AppDelegate {
                 }
                 fflush(stdout)
                 // "markdown" quits by itself once its asynchronous preview check is done.
-                if env["BN_DIAG_KEEP_OPEN"] == nil, mode != "markdown" { NSApp.terminate(nil) }
+                if env["BN_DIAG_KEEP_OPEN"] == nil, mode != "markdown", mode != "check", mode != "caret" { NSApp.terminate(nil) }
             }
         }
     }
@@ -376,6 +378,127 @@ extension AppDelegate {
     }
 
     /// Window with realistic content for the website screenshot.
+    /// Types real key events into the middle of lines, in every mode, and checks the caret follows.
+    private func diagCaret() {
+        guard let c = activeController, let window = c.window, let tab = c.currentTab else { return }
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(tab.textView)
+        var jobs: [(DocumentMode, String, Int)] = []
+        for mode in DocumentMode.allCases {
+            for (text, at) in [("get-child -name dave sdfa\nget-user -name sean", 9), ("get-child\nget-user", 9),
+                               ("if ($a) {\nget-user -gt \n", 14), ("one\n\nthree", 4), ("'abc\nx\ny'", 6)] {
+                jobs.append((mode, text, at))
+            }
+        }
+        var failures = 0
+        func run(_ j: Int) {
+            guard j < jobs.count else {
+                print("DIAG caret failures: \(failures)"); fflush(stdout); NSApp.terminate(nil); return
+            }
+            let (mode, text, at) = jobs[j]
+            tab.chooseMode(mode)
+            tab.textView.insertText(text, replacementRange: NSRange(location: 0, length: tab.length))
+            tab.textView.setSelectedRange(NSRange(location: at, length: 0))
+            func key(_ k: Int, _ trail: [Int]) {
+                let caret = tab.textView.selectedRange().location
+                guard k < 4 else {
+                    let wanted = (text as NSString).replacingCharacters(in: NSRange(location: at, length: 0), with: "abcd")
+                    let ok = trail == [1, 2, 3].map { at + $0 } && caret == at + 4 && tab.text == wanted
+                    if !ok { failures += 1 }
+                    print("DIAG \(ok ? "ok  " : "FAIL") \(mode) job \(j) start \(at) carets \(trail) end \(caret) \(ok ? "" : tab.text.debugDescription)")
+                    run(j + 1)
+                    return
+                }
+                let ch = ["a", "b", "c", "d"][k]
+                if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil, characters: ch,
+                                            charactersIgnoringModifiers: ch, isARepeat: false, keyCode: [0, 11, 8, 2][k]) {
+                    window.sendEvent(e)
+                }
+                // The last wait is long enough for the error check to answer.
+                DispatchQueue.main.asyncAfter(deadline: .now() + (k == 3 ? 1.0 : 0.05)) {
+                    MainActor.assumeIsolated {
+                        key(k + 1, k < 3 ? trail + [tab.textView.selectedRange().location] : trail)
+                    }
+                }
+            }
+            key(0, [])
+        }
+        run(0)
+    }
+
+    /// Script errors: runs step by step, because PowerShell answers on the main queue.
+    private func diagCheck(dir: String) {
+        guard let c = activeController, let window = c.window, let tab = c.currentTab else { return }
+        window.setFrame(NSRect(x: 80, y: 120, width: 1000, height: 420), display: true)
+        tab.chooseMode(.powerShell)
+        let canary = dir + "/CANARY"
+        try? "Set-Content '\(canary)' ran; class Animal {}".write(toFile: dir + "/evil.psm1", atomically: true, encoding: .utf8)
+        let messy = "function Test {\n    $x = Get-Date\n    if ($x -gt ) {\n        'late'\n    }\n"
+        // Script, and the text expected under each underline.
+        let cases: [(String, [String])] = [
+            ("function Test { 'ok' }", []),
+            ("if ($a) {\n    1\n", ["{"]),
+            ("# caf\u{E9} \u{1F600}\n$s = 'open\nmore", ["'open"]),
+            ("1 +", ["+"]),
+            ("workflow W { Get-Date }\nclass D : WindowsOnly { }", []),
+            ("using module \(dir)/evil.psm1\nclass D : Animal { }\nConfiguration C { Node 'x' { } }", []),
+            ("$h = @{ Configuration = 1 }; $configuration = 2; $h.Configuration", []),
+            ("'fixed'", []),
+            ("get-childiteraaa -name dave sdfa\nget-user -name sean\nGte-Process\nGet-Service; get-date; Get-ADUser x; Get-MyOwnThing",
+             ["get-childiteraaa", "Gte-Process"]),
+            ("function Get-Proces { }\nGet-Proces", []),
+            (messy, ["{", "-gt"]),
+            ("+", ["{", "-gt"]),   // typed after the error, on its line
+        ]
+        var failures = 0
+        func check(_ label: String, _ ok: Bool, _ detail: String = "") {
+            if !ok { failures += 1 }
+            print("DIAG \(ok ? "ok  " : "FAIL") \(label) \(ok ? "" : detail)")
+        }
+        func finish() {
+            c.showNextProblem(nil)
+            check("status bar", c.status.problem.hasPrefix("2 problems. Line 1:"), c.status.problem)
+            tab.textView.setSelectedRange(NSRange(location: tab.nsText.range(of: "-gt").location, length: 0))
+            check("status follows the caret", c.status.problem.contains("Line 3:"), c.status.problem)
+            let at = tab.nsText.range(of: "-gt").location
+            check("tooltip", tab.textView.textStorage!.attribute(.toolTip, at: at, effectiveRange: nil) != nil)
+            if let v = window.contentView?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/check.png"))
+            }
+            check("opened scripts run nothing", !FileManager.default.fileExists(atPath: canary))
+            Preferences.shared.checkPowerShell = false
+            tab.apply(preferences: Preferences.shared)
+            check("turning it off clears errors", tab.problems.isEmpty && c.status.problem.isEmpty)
+            UserDefaults.standard.removeObject(forKey: "CheckPowerShell")
+            print("DIAG check failures: \(failures)")
+            fflush(stdout)
+            NSApp.terminate(nil)
+        }
+        func step(_ k: Int) {
+            guard k < cases.count else { finish(); return }
+            if cases[k].0 == "+" {
+                let end = tab.nsText.range(of: "-gt ) {")
+                tab.textView.insertText(" ", replacementRange: NSRange(location: NSMaxRange(end), length: 0))
+            } else {
+                tab.textView.insertText(cases[k].0, replacementRange: NSRange(location: 0, length: tab.length))
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (k == 0 ? 3.5 : 1.3)) {
+                MainActor.assumeIsolated {
+                    let found = tab.problems.map { tab.nsText.substring(with: $0.range) }
+                    var marked: [String] = []
+                    tab.textView.textStorage!.enumerateAttribute(.underlineStyle, in: NSRange(location: 0, length: tab.length)) { v, r, _ in
+                        if v != nil { marked.append(tab.nsText.substring(with: r)) }
+                    }
+                    check("case \(k)", found == cases[k].1 && marked == cases[k].1, "\(tab.problems) marked \(marked)")
+                    step(k + 1)
+                }
+            }
+        }
+        step(0)
+    }
+
     /// Opens the script `file`, edits and saves copies of it in `dir`, and renders the window.
     private func diagPowerShell(dir: String, file: String) {
         guard let c = activeController, let window = c.window else { return }
@@ -493,7 +616,7 @@ extension AppDelegate {
         for _ in 0..<400 {
             let at = random(tab.length)
             let cut = random(3) == 0 ? min(random(12), tab.length - at) : 0
-            tv.textStorage!.replaceCharacters(in: NSRange(location: at, length: cut), with: pieces[random(pieces.count)])
+            tv.insertText(pieces[random(pieces.count)], replacementRange: NSRange(location: at, length: cut))
             if !colorsMatch(tab) { mismatches += 1 }
         }
         check("400 random edits keep colors right", mismatches == 0, "\(mismatches) wrong")

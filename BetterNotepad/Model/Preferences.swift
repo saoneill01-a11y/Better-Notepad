@@ -54,6 +54,7 @@ final class Preferences: ObservableObject {
         static let tabDropAction = "TabDropAction"
         static let markdownForMarkdownFiles = "MarkdownForMarkdownFiles"
         static let markdownPreviewByDefault = "MarkdownPreviewByDefault"
+        static let checkPowerShell = "CheckPowerShell"
         static let showMarkdownToolbar = "ShowMarkdownToolbar"
         /// System key: when true, holding a key shows the accent picker instead of repeating.
         static let pressAndHold = "ApplePressAndHoldEnabled"
@@ -82,6 +83,8 @@ final class Preferences: ObservableObject {
     @Published var markdownPreviewByDefault: Bool { didSet { defaults.set(markdownPreviewByDefault, forKey: Keys.markdownPreviewByDefault) } }
     /// The formatting toolbar shows above Markdown tabs.
     @Published var showMarkdownToolbar: Bool { didSet { defaults.set(showMarkdownToolbar, forKey: Keys.showMarkdownToolbar) } }
+    /// PowerShell scripts are checked for errors while editing (when PowerShell is installed).
+    @Published var checkPowerShell: Bool { didSet { defaults.set(checkPowerShell, forKey: Keys.checkPowerShell) } }
     @Published var tabDropAction: TabDropAction {
         didSet { defaults.set(tabDropAction.rawValue, forKey: Keys.tabDropAction) }
     }
@@ -107,6 +110,7 @@ final class Preferences: ObservableObject {
             Keys.markdownForMarkdownFiles: true,
             Keys.markdownPreviewByDefault: false,
             Keys.showMarkdownToolbar: true,
+            Keys.checkPowerShell: true,
         ])
         fontName = defaults.string(forKey: Keys.fontName) ?? ""
         fontSize = defaults.double(forKey: Keys.fontSize)
@@ -120,6 +124,7 @@ final class Preferences: ObservableObject {
         markdownForMarkdownFiles = defaults.bool(forKey: Keys.markdownForMarkdownFiles)
         markdownPreviewByDefault = defaults.bool(forKey: Keys.markdownPreviewByDefault)
         showMarkdownToolbar = defaults.bool(forKey: Keys.showMarkdownToolbar)
+        checkPowerShell = defaults.bool(forKey: Keys.checkPowerShell)
         tabDropAction = TabDropAction(rawValue: defaults.string(forKey: Keys.tabDropAction) ?? "") ?? .ask
         if fontSize < 4 { fontSize = 13 }
         if zoomPercent < 10 || zoomPercent > 500 { zoomPercent = 100 }
