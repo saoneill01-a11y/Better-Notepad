@@ -35,6 +35,16 @@ enum Theme {
     /// Background behind inline code and code blocks.
     static let codeBackground = dynamic("BNCodeBackground", light: rgb(0x000000, alpha: 0.05), dark: rgb(0xFFFFFF, alpha: 0.07))
 
+    // PowerShell colors, after the ones people know from Visual Studio Code.
+    static let codeComment = dynamic("BNCodeComment", light: rgb(0x008000), dark: rgb(0x7CB668))
+    static let codeString = dynamic("BNCodeString", light: rgb(0xA31515), dark: rgb(0xDE9B7D))
+    static let codeVariable = dynamic("BNCodeVariable", light: rgb(0x00507A), dark: rgb(0x9CDCFE))
+    static let codeNumber = dynamic("BNCodeNumber", light: rgb(0x098658), dark: rgb(0xB5CEA8))
+    static let codeKeyword = dynamic("BNCodeKeyword", light: rgb(0x9A1FB3), dark: rgb(0xD494CE))
+    static let codeCommand = dynamic("BNCodeCommand", light: rgb(0x0B5CAD), dark: rgb(0xDCDCAA))
+    static let codeParameter = dynamic("BNCodeParameter", light: rgb(0x5F6B7A), dark: rgb(0xA8B4C2))
+    static let codeType = dynamic("BNCodeType", light: rgb(0x1F7A8C), dark: rgb(0x4EC9B0))
+
     static var chromeColor: Color { Color(nsColor: chrome) }
     static var editorColor: Color { Color(nsColor: editorBackground) }
     static var borderColor: Color { Color(nsColor: border) }

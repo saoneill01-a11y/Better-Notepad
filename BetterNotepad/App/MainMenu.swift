@@ -98,6 +98,15 @@ enum MainMenuBuilder {
         format.addItem(item("Checklist", #selector(MainWindowController.formatChecklist(_:)), "9", [.command, .shift]))
         format.addItem(item("Quote", #selector(MainWindowController.formatQuote(_:)), "'", [.command, .shift]))
 
+        format.addItem(.separator())
+        let scriptNote = NSMenuItem(title: "PowerShell", action: nil, keyEquivalent: "")
+        scriptNote.isEnabled = false
+        format.addItem(scriptNote)
+        format.addItem(item("Format Script", #selector(MainWindowController.formatScript(_:)), "i", [.command, .option]))
+        format.addItem(item("Toggle Comment", #selector(MainWindowController.toggleComment(_:)), "/"))
+        format.addItem(item("Increase Indent", #selector(MainWindowController.increaseIndent(_:)), "]"))
+        format.addItem(item("Decrease Indent", #selector(MainWindowController.decreaseIndent(_:)), "["))
+
         // View
         let view = submenu(in: main, title: "View")
         view.addItem(item("Zoom In", #selector(MainWindowController.zoomInText(_:)), "="))
@@ -110,6 +119,7 @@ enum MainMenuBuilder {
         view.addItem(.separator())
         view.addItem(item("Markdown Formatting", #selector(MainWindowController.toggleMarkdown(_:)), "m", [.command, .shift]))
         view.addItem(item("Markdown Preview", #selector(MainWindowController.toggleMarkdownPreview(_:)), "p", [.command, .option]))
+        view.addItem(item("PowerShell Script", #selector(MainWindowController.togglePowerShell(_:))))
         view.addItem(.separator())
         let appearanceItem = NSMenuItem(title: "Appearance", action: nil, keyEquivalent: "")
         let appearanceMenu = NSMenu(title: "Appearance")

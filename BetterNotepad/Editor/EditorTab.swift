@@ -11,7 +11,7 @@ struct ClosedTabRecord {
     var selection: NSRange
     var topOffset: Int
     var knownModificationDate: Date?
-    var markdown = false
+    var mode = DocumentMode.plain
     var preview = false
 }
 
@@ -43,11 +43,17 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
     /// What the window shows for this tab: the editor, with the Markdown preview beside it when on.
     let rootView = NSSplitView()
 
-    /// Markdown formatting is drawn in the editor (the text itself stays plain Markdown).
-    @Published private(set) var markdownEnabled = false
+    /// Plain text, Markdown formatting or PowerShell colors. Only the display and the editing
+    /// help change; the text itself stays the same.
+    @Published private(set) var mode = DocumentMode.plain
+    var markdownEnabled: Bool { mode == .markdown }
+    /// The script split into tokens, kept up to date while typing (PowerShell tabs only).
+    private(set) var powerShellCode = PowerShellLexer.Result()
+    /// The user picked the encoding, so saving must not adjust it.
+    var encodingIsChosen = false
     /// The rendered preview pane is showing beside the editor.
     @Published private(set) var previewVisible = false
-    var onMarkdownModeChange: ((EditorTab) -> Void)?
+    var onModeChange: ((EditorTab) -> Void)?
     private var preview: MarkdownPreviewView?
     private var previewWork: DispatchWorkItem?
     private var fenceCount = 0
@@ -190,7 +196,7 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
                 storage.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: storage.length))
             }
             ruler.font = NSFont.monospacedDigitSystemFont(ofSize: max(8, (font.pointSize * 0.9).rounded()), weight: .regular)
-            if markdownEnabled { restyleAll() }
+            if mode != .plain { restyleAll() }
         }
         if appliedWrap != p.wordWrap {
             appliedWrap = p.wordWrap
@@ -199,9 +205,13 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
         if scrollView.rulersVisible != p.showLineNumbers {
             scrollView.rulersVisible = p.showLineNumbers
         }
-        if textView.isContinuousSpellCheckingEnabled != p.spellCheck {
-            textView.isContinuousSpellCheckingEnabled = p.spellCheck
-        }
+        applySpellCheck()
+    }
+
+    /// Scripts are never spell checked: nearly every word would be underlined.
+    private func applySpellCheck() {
+        let on = Preferences.shared.spellCheck && mode != .powerShell
+        if textView.isContinuousSpellCheckingEnabled != on { textView.isContinuousSpellCheckingEnabled = on }
     }
 
     private func typingAttributes(font: NSFont, paragraph: NSParagraphStyle?) -> [NSAttributedString.Key: Any] {
@@ -239,6 +249,10 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
     }
 
     func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
+        if mode == .powerShell, let s = replacementString, s == "}" || s == ")",
+           !tabUndoManager.isUndoing, !tabUndoManager.isRedoing, closeBracketInScript(s, at: range) {
+            return false
+        }
         // Keep the buffer "\n"-only: convert pasted/dropped CRLF or CR text.
         guard let s = replacementString, s.utf16.contains(13) else { return true }
         textView.insertText(TextFileCodec.normalizeLineEndings(s), replacementRange: range)
@@ -252,6 +266,16 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
     func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         if markdownEnabled, commandSelector == #selector(NSResponder.insertNewline(_:)) {
             return continueListOnReturn()
+        }
+        if mode == .powerShell {
+            switch commandSelector {
+            case #selector(NSResponder.insertNewline(_:)): return newlineInScript()
+            case #selector(NSResponder.insertTab(_:)): return tabInScript()
+            case #selector(NSResponder.insertBacktab(_:)):
+                shiftLines(outdent: true)
+                return true
+            default: break
+            }
         }
         return false
     }
@@ -270,6 +294,10 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
     }
 
     private func textStorageWillProcessEditing() {
+        if mode == .powerShell {
+            colorScriptAfterEdit()
+            return
+        }
         guard markdownEnabled, let storage = textView.textStorage, storage.editedMask.contains(.editedCharacters),
               storage.length <= MarkdownStyler.maxStyledLength else { return }
         let text = storage.mutableString
@@ -283,6 +311,25 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
         }
         MarkdownStyler.style(storage, range: range, base: appliedFont ?? Preferences.shared.editorFont,
                              paragraph: textView.defaultParagraphStyle)
+    }
+
+    private func colorScriptAfterEdit() {
+        guard let storage = textView.textStorage, storage.editedMask.contains(.editedCharacters) else { return }
+        let font = appliedFont ?? Preferences.shared.editorFont
+        let old = powerShellCode.tokens
+        guard storage.length <= PowerShellStyler.maxStyledLength else {
+            if !old.isEmpty {
+                powerShellCode = PowerShellLexer.Result()
+                MarkdownStyler.clear(storage, base: font, paragraph: textView.defaultParagraphStyle)
+            }
+            return
+        }
+        let text = storage.mutableString
+        powerShellCode = PowerShellLexer.lex(text)
+        let range = PowerShellStyler.changedRange(old: old, new: powerShellCode.tokens, edited: storage.editedRange,
+                                                  delta: storage.changeInLength, text: text)
+        PowerShellStyler.style(storage, tokens: powerShellCode.tokens, range: range, base: font,
+                               paragraph: textView.defaultParagraphStyle)
     }
 
     private func scrollDidChange() {
@@ -301,24 +348,40 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
         onTextChange?(self)
     }
 
-    // MARK: - Markdown
+    // MARK: - Display mode
+
+    func setMode(_ newMode: DocumentMode) {
+        guard newMode != mode else { return }
+        mode = newMode
+        restyleAll()
+        applySpellCheck()
+        if newMode != .markdown, previewVisible { setPreviewVisible(false) }
+        if fileURL == nil { refreshTitle() }
+        onModeChange?(self)
+    }
+
+    /// The user picked a mode. A new script also gets the file format Windows expects.
+    func chooseMode(_ newMode: DocumentMode) {
+        guard newMode != mode else { return }
+        if fileURL == nil, !encodingIsChosen {
+            let script = (PowerShellFiles.newFileEncoding, PowerShellFiles.newFileLineEnding)
+            if newMode == .powerShell, (encoding, lineEnding) == (.utf8, .lf) {
+                (encoding, lineEnding) = script
+            } else if mode == .powerShell, (encoding, lineEnding) == script {
+                (encoding, lineEnding) = (.utf8, .lf)
+            }
+        }
+        setMode(newMode)
+    }
 
     func setMarkdownEnabled(_ on: Bool) {
-        guard on != markdownEnabled else { return }
-        markdownEnabled = on
-        restyleAll()
-        if !on, previewVisible { setPreviewVisible(false) }
-        if fileURL == nil { refreshTitle() }
-        onMarkdownModeChange?(self)
+        if on { chooseMode(.markdown) } else if markdownEnabled { chooseMode(.plain) }
     }
 
     /// Showing the preview also turns Markdown formatting on.
     func setPreviewVisible(_ on: Bool) {
         guard on != previewVisible else { return }
-        if on, !markdownEnabled {
-            markdownEnabled = true
-            restyleAll()
-        }
+        if on, !markdownEnabled { chooseMode(.markdown) }
         previewVisible = on
         if on {
             let view = MarkdownPreviewView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
@@ -332,16 +395,21 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
             preview?.removeFromSuperview()
             preview = nil
         }
-        onMarkdownModeChange?(self)
+        onModeChange?(self)
     }
 
-    /// Re-applies (or removes) Markdown formatting over the whole document.
+    /// Re-applies (or removes) formatting and colors over the whole document.
     func restyleAll() {
         guard let storage = textView.textStorage else { return }
         let font = appliedFont ?? Preferences.shared.editorFont
         let paragraph = textView.defaultParagraphStyle
+        powerShellCode = PowerShellLexer.Result()
         storage.beginEditing()
-        if markdownEnabled, storage.length <= MarkdownStyler.maxStyledLength {
+        if mode == .powerShell, storage.length <= PowerShellStyler.maxStyledLength {
+            powerShellCode = PowerShellLexer.lex(storage.mutableString)
+            PowerShellStyler.style(storage, tokens: powerShellCode.tokens,
+                                   range: NSRange(location: 0, length: storage.length), base: font, paragraph: paragraph)
+        } else if markdownEnabled, storage.length <= MarkdownStyler.maxStyledLength {
             fenceCount = MarkdownStyler.fenceCount(in: storage.mutableString)
             MarkdownStyler.style(storage, range: NSRange(location: 0, length: storage.length), base: font, paragraph: paragraph)
         } else {
@@ -376,12 +444,16 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
         preview.scroll(toFraction: total > 0 ? clip.minY / total : 0)
     }
 
-    /// Markdown on by default for .md files (Settings can turn that off).
-    private func applyDefaultMarkdownMode(for url: URL?) {
-        let prefs = Preferences.shared
-        let markdown = prefs.markdownForMarkdownFiles && MarkdownFiles.isMarkdown(url)
-        setMarkdownEnabled(markdown)
-        setPreviewVisible(markdown && prefs.markdownPreviewByDefault)
+    static func defaultMode(for url: URL?) -> DocumentMode {
+        if PowerShellFiles.isPowerShell(url) { return .powerShell }
+        if Preferences.shared.markdownForMarkdownFiles, MarkdownFiles.isMarkdown(url) { return .markdown }
+        return .plain
+    }
+
+    /// Scripts open with colors, and .md files as Markdown (Settings can turn that off).
+    private func applyDefaultMode(for url: URL?) {
+        setMode(Self.defaultMode(for: url))
+        setPreviewVisible(markdownEnabled && Preferences.shared.markdownPreviewByDefault)
     }
 
     // MARK: - Encoding and line endings
@@ -390,6 +462,7 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
     func changeEncoding(_ newEncoding: TextEncodingKind) {
         guard newEncoding != encoding else { return }
         encoding = newEncoding
+        encodingIsChosen = true
         noteUserEdit()
     }
 
@@ -412,7 +485,7 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
                                selection: textView.selectedRange(),
                                topOffset: pendingViewState?.topOffset ?? topVisibleOffset(),
                                knownModificationDate: knownModificationDate,
-                               markdown: markdownEnabled,
+                               mode: mode,
                                preview: previewVisible)
     }
 
@@ -428,7 +501,7 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
         } else if let url = record.fileURL {
             load(try EditorTab.readFile(at: url), from: url)
         }
-        setMarkdownEnabled(record.markdown)
+        setMode(record.mode)
         setPreviewVisible(record.preview)
         pendingViewState = PendingViewState(selections: [record.selection], topOffset: record.topOffset, scrollX: 0)
         refreshTitle()
@@ -452,6 +525,7 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
                     .trimmingCharacters(in: .whitespaces)
             }
             if markdownEnabled { first = MarkdownFiles.plainTitle(first) }
+            if mode == .powerShell { first = PowerShellFiles.plainTitle(first) }
             newTitle = first.isEmpty ? "Untitled" : first
         }
         if newTitle != title { title = newTitle }
@@ -477,17 +551,18 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
         let font = appliedFont ?? Preferences.shared.editorFont
         let attrs = typingAttributes(font: font, paragraph: textView.defaultParagraphStyle)
         textView.textStorage?.setAttributedString(NSAttributedString(string: s, attributes: attrs))
-        if markdownEnabled { restyleAll() }
+        if mode != .plain { restyleAll() }
         if previewVisible { updatePreviewNow() }
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         tabUndoManager.removeAllActions()
         ruler.needsDisplay = true
     }
 
-    /// `decideMarkdown`: pick Markdown mode from the file type (false when reloading the same file).
-    func load(_ file: LoadedFile, from url: URL, decideMarkdown: Bool = true) {
-        if decideMarkdown { applyDefaultMarkdownMode(for: url) }
+    /// `decideMode`: pick the mode from the file type (false when reloading the same file).
+    func load(_ file: LoadedFile, from url: URL, decideMode: Bool = true) {
+        if decideMode { applyDefaultMode(for: url) }
         encoding = file.decoded.encoding
+        encodingIsChosen = false
         lineEnding = file.decoded.lineEnding
         fileURL = url
         knownModificationDate = file.modificationDate
@@ -509,7 +584,7 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
         let file = try EditorTab.readFile(at: url)
         let selection = textView.selectedRange()
         let scroll = scrollView.contentView.bounds.origin
-        load(file, from: url, decideMarkdown: false)
+        load(file, from: url, decideMode: false)
         textView.setSelectedRange(NSRange(location: min(selection.location, length), length: 0))
         textView.scroll(scroll)
         onViewStateChange?(self)
@@ -518,11 +593,12 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
     /// Writes the text to `url` using the tab's original encoding and line endings.
     func write(to url: URL) throws {
         let current = text
+        if needsByteOrderMark(current) { encoding = .utf8BOM }
         var data = TextFileCodec.encode(current, encoding: encoding, lineEnding: lineEnding)
         if data == nil {
             // Characters not representable in the legacy encoding: fall back to UTF-8.
-            encoding = .utf8
-            data = TextFileCodec.encode(current, encoding: .utf8, lineEnding: lineEnding)
+            encoding = mode == .powerShell ? .utf8BOM : .utf8
+            data = TextFileCodec.encode(current, encoding: encoding, lineEnding: lineEnding)
         }
         guard let data else { throw CocoaError(.fileWriteInapplicableStringEncoding) }
         try data.write(to: url, options: .atomic)
@@ -539,6 +615,16 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
         }
         refreshTitle()
         onViewStateChange?(self)
+    }
+
+    /// A script that was plain ASCII and just got its first accent, dash or symbol: without a byte
+    /// order mark Windows PowerShell 5.1 would read those characters wrong. Scripts that already had
+    /// such characters as plain UTF-8, or start with `#!`, are left as their author saved them.
+    private func needsByteOrderMark(_ current: String) -> Bool {
+        guard mode == .powerShell, encoding == .utf8, !encodingIsChosen,
+              !current.hasPrefix("#!"), current.utf8.contains(where: { $0 > 127 }) else { return false }
+        guard let url = fileURL, let saved = try? Data(contentsOf: url, options: .mappedIfSafe) else { return true }
+        return !saved.contains { $0 > 127 }
     }
 
     // MARK: - Autosave
@@ -619,7 +705,8 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
                            scrollX: Double(scrollX),
                            knownModificationDate: knownModificationDate,
                            markdown: markdownEnabled,
-                           preview: previewVisible)
+                           preview: previewVisible,
+                           mode: mode.rawValue)
     }
 
     /// Restores content from the autosave store or from disk. Returns false if nothing could be restored.
@@ -640,11 +727,16 @@ final class EditorTab: NSObject, ObservableObject, Identifiable, NSTextViewDeleg
             encoding = s.encoding
             lineEnding = s.lineEnding
         }
-        if let markdown = s.markdown {
-            setMarkdownEnabled(markdown)
+        if let saved = s.mode.flatMap(DocumentMode.init(rawValue:)) {
+            setMode(saved)
             setPreviewVisible(s.preview ?? false)
-        } else if s.hasBackup {
-            applyDefaultMarkdownMode(for: url)   // sessions saved before 1.2
+        } else if s.markdown == true {   // sessions saved by 1.2
+            setMode(.markdown)
+            setPreviewVisible(s.preview ?? false)
+        } else if s.hasBackup, s.markdown == nil || PowerShellFiles.isPowerShell(url) {
+            applyDefaultMode(for: url)
+        } else if s.markdown == false, markdownEnabled {
+            setMode(.plain)
         }
         editGeneration = 0
         persistedGeneration = 0

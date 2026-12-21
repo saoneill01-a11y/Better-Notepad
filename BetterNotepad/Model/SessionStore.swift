@@ -16,6 +16,8 @@ struct TabSnapshot: Codable {
     /// Markdown formatting and preview (nil in sessions saved before 1.2).
     var markdown: Bool?
     var preview: Bool?
+    /// DocumentMode (nil in sessions saved before 1.3).
+    var mode: String?
 }
 
 struct WindowSnapshot: Codable {

@@ -28,15 +28,24 @@ BUILT="$DERIVED/Build/Products/Release/$APP_NAME"
 SPARKLE_BIN="$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin"
 
 [[ -f "$SPARKLE_KEY_FILE" ]] || { echo "Missing Sparkle key: $SPARKLE_KEY_FILE"; exit 1; }
+xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 || {
+  echo "Can't sign in to Apple's notary service with the saved profile \"$PROFILE\":"
+  xcrun notarytool history --keychain-profile "$PROFILE" 2>&1 || true
+  exit 1
+}
 
 # Submits a file and fails (printing Apple's log) unless it comes back Accepted.
 notarize() {
   local out id
   out=$(xcrun notarytool submit "$1" --keychain-profile "$PROFILE" --wait 2>&1) || true
-  echo "$out" | grep -E "^ *(id|status):" | sort -u
+  echo "$out" | grep -E "^ *(id|status):" | sort -u || true
   if ! echo "$out" | grep -q "status: Accepted"; then
     id=$(echo "$out" | awk '/^ *id:/{print $2; exit}')
-    [[ -n "$id" ]] && xcrun notarytool log "$id" --keychain-profile "$PROFILE"
+    if [[ -n "$id" ]]; then
+      xcrun notarytool log "$id" --keychain-profile "$PROFILE" || true
+    else
+      echo "$out"   # never got as far as a submission: login, network or missing profile
+    fi
     echo "Notarization failed for $1"; exit 1
   fi
 }

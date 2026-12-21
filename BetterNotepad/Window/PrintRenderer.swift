@@ -4,7 +4,7 @@ import AppKit
 /// with the tab name, date and page numbers in the header and footer.
 @MainActor
 enum PrintRenderer {
-    static func operation(text: String, title: String, font: NSFont, markdown: Bool = false) -> NSPrintOperation {
+    static func operation(text: String, title: String, font: NSFont, mode: DocumentMode = .plain) -> NSPrintOperation {
         let info = (NSPrintInfo.shared.copy() as? NSPrintInfo) ?? NSPrintInfo()
         info.horizontalPagination = .fit
         info.verticalPagination = .automatic
@@ -35,7 +35,11 @@ enum PrintRenderer {
             .foregroundColor: NSColor.black,
             .paragraphStyle: paragraph,
         ]))
-        if markdown, let storage = view.textStorage, storage.length <= MarkdownStyler.maxStyledLength {
+        if mode == .powerShell, let storage = view.textStorage, storage.length <= PowerShellStyler.maxStyledLength {
+            PowerShellStyler.style(storage, tokens: PowerShellLexer.lex(storage.mutableString).tokens,
+                                   range: NSRange(location: 0, length: storage.length), base: font, paragraph: paragraph)
+        }
+        if mode == .markdown, let storage = view.textStorage, storage.length <= MarkdownStyler.maxStyledLength {
             // Same formatting as on screen; colours resolve for the light page (view appearance is Aqua).
             MarkdownStyler.style(storage, range: NSRange(location: 0, length: storage.length), base: font, paragraph: paragraph)
         }

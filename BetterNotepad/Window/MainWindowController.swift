@@ -128,7 +128,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
 
         status.onChooseEncoding = { [weak self] in self?.chooseEncoding($0) }
         status.onChooseLineEnding = { [weak self] in self?.chooseLineEnding($0) }
-        status.onChooseMarkdown = { [weak self] on in self?.currentTab?.setMarkdownEnabled(on) }
+        status.onChooseMode = { [weak self] mode in self?.currentTab?.chooseMode(mode) }
 
         markdownBar.onCommand = { [weak self] command in self?.performMarkdown(command) }
         markdownBar.onTogglePreview = { [weak self] in self?.toggleMarkdownPreview(nil) }
@@ -167,7 +167,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
             if tab === self?.currentTab { self?.updateWindowTitle() }
         }
         tab.onEscape = { [weak self] in self?.hideFindBar() }
-        tab.onMarkdownModeChange = { [weak self] tab in
+        tab.onModeChange = { [weak self] tab in
             guard let self else { return }
             if tab === self.currentTab {
                 self.updateMarkdownBar()
@@ -337,6 +337,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         if tab.markdownEnabled {
             let name = Self.fileName(fromFirstLineOf: MarkdownFiles.plainTitle(tab.title) as NSString)
             return (name as NSString).deletingPathExtension + ".md"
+        }
+        if tab.mode == .powerShell {
+            return (Self.fileName(fromFirstLineOf: tab.title as NSString) as NSString).deletingPathExtension + ".ps1"
         }
         return Self.fileName(fromFirstLineOf: tab.nsText)
     }
@@ -526,7 +529,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         status.zoom = "\(prefs.zoomPercent)%"
         if status.lineEnding != tab.lineEnding { status.lineEnding = tab.lineEnding }
         if status.encoding != tab.encoding { status.encoding = tab.encoding }
-        if status.isMarkdown != tab.markdownEnabled { status.isMarkdown = tab.markdownEnabled }
+        if status.mode != tab.mode { status.mode = tab.mode }
     }
 
     // MARK: - Encoding and line endings
@@ -636,7 +639,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
             panel.nameFieldStringValue = url.lastPathComponent
         } else {
             let base = tab.title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-            panel.nameFieldStringValue = base + (tab.markdownEnabled ? ".md" : ".txt")
+            panel.nameFieldStringValue = base + "." + tab.mode.fileExtension
         }
         let options = SaveOptionsView(encoding: tab.encoding, lineEnding: tab.lineEnding)
         panel.accessoryView = options.view
@@ -646,6 +649,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
             guard response == .OK, let url = panel.url else {
                 completion?(false)
                 return
+            }
+            // An untitled tab named .ps1 gets the format Windows expects, unless the pop-ups were used.
+            if tab.fileURL == nil, tab.mode != .powerShell, PowerShellFiles.isPowerShell(url),
+               !tab.encodingIsChosen, options.isUntouched {
+                options.select(encoding: PowerShellFiles.newFileEncoding, lineEnding: PowerShellFiles.newFileLineEnding)
             }
             var encoding = options.encoding
             if !encoding.canEncode(tab.nsText) {
@@ -661,18 +669,20 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
                 }
                 encoding = .utf8
             }
-            let previous = (tab.encoding, tab.lineEnding)
+            let previous = (tab.encoding, tab.lineEnding, tab.encodingIsChosen)
+            if encoding != tab.encoding { tab.encodingIsChosen = true }
             tab.encoding = encoding
             tab.lineEnding = options.lineEnding
             do {
                 try tab.write(to: url)
-                // Saving as .md turns formatting on; saving a Markdown tab as .txt leaves it as it was.
-                if MarkdownFiles.isMarkdown(url), self.prefs.markdownForMarkdownFiles { tab.setMarkdownEnabled(true) }
+                // Saving as .md or .ps1 turns that mode on; saving such a tab as .txt leaves it as it was.
+                let mode = EditorTab.defaultMode(for: url)
+                if mode != .plain { tab.setMode(mode) }
                 RecentFiles.shared.add(url)
                 self.didSave(tab)
                 completion?(true)
             } catch {
-                (tab.encoding, tab.lineEnding) = previous
+                (tab.encoding, tab.lineEnding, tab.encodingIsChosen) = previous
                 self.showError(error, message: "“\(url.lastPathComponent)” couldn’t be saved.")
                 completion?(false)
             }
@@ -732,12 +742,40 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         performMarkdown(.heading((sender as? NSMenuItem)?.tag ?? 0))
     }
 
+    // MARK: - PowerShell
+
+    @objc func togglePowerShell(_ sender: Any?) {
+        guard let tab = currentTab else { return }
+        tab.chooseMode(tab.mode == .powerShell ? .plain : .powerShell)
+    }
+
+    @objc func formatScript(_ sender: Any?) {
+        guard let tab = currentTab, tab.mode == .powerShell else { return }
+        window?.makeFirstResponder(tab.textView)
+        tab.formatScript()
+    }
+
+    @objc func toggleComment(_ sender: Any?) {
+        guard let tab = currentTab, tab.mode == .powerShell else { return }
+        tab.toggleComment()
+    }
+
+    @objc func increaseIndent(_ sender: Any?) {
+        guard let tab = currentTab, tab.mode == .powerShell else { return }
+        tab.shiftLines(outdent: false)
+    }
+
+    @objc func decreaseIndent(_ sender: Any?) {
+        guard let tab = currentTab, tab.mode == .powerShell else { return }
+        tab.shiftLines(outdent: true)
+    }
+
     // MARK: - Printing
 
     @objc func printTab(_ sender: Any?) {
         guard let tab = currentTab, let window else { return }
         let operation = PrintRenderer.operation(text: tab.text, title: tab.title, font: prefs.baseFont,
-                                                markdown: tab.markdownEnabled)
+                                                mode: tab.mode)
         operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
     }
 
@@ -942,6 +980,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
              #selector(formatQuote(_:)):
             // Formatting edits Markdown text, so it is only offered in Markdown tabs.
             return currentTab?.markdownEnabled == true
+        case #selector(togglePowerShell(_:)):
+            item.state = currentTab?.mode == .powerShell ? .on : .off
+            return currentTab != nil
+        case #selector(formatScript(_:)), #selector(toggleComment(_:)), #selector(increaseIndent(_:)),
+             #selector(decreaseIndent(_:)):
+            return currentTab?.mode == .powerShell
         default:
             break
         }
@@ -1122,8 +1166,10 @@ private final class SaveOptionsView {
     let view: NSView
     private let encodingPopUp = NSPopUpButton()
     private let lineEndingPopUp = NSPopUpButton()
+    private let initial: (TextEncodingKind, LineEnding)
 
     init(encoding: TextEncodingKind, lineEnding: LineEnding) {
+        initial = (encoding, lineEnding)
         for kind in TextEncodingKind.allCases { encodingPopUp.addItem(withTitle: kind.displayName) }
         encodingPopUp.selectItem(at: TextEncodingKind.allCases.firstIndex(of: encoding) ?? 0)
         for ending in LineEnding.allCases { lineEndingPopUp.addItem(withTitle: ending.displayName) }
@@ -1149,6 +1195,13 @@ private final class SaveOptionsView {
         ])
         container.frame = NSRect(origin: .zero, size: container.fittingSize)
         view = container
+    }
+
+    var isUntouched: Bool { (encoding, lineEnding) == initial }
+
+    func select(encoding: TextEncodingKind, lineEnding: LineEnding) {
+        encodingPopUp.selectItem(at: TextEncodingKind.allCases.firstIndex(of: encoding) ?? 0)
+        lineEndingPopUp.selectItem(at: LineEnding.allCases.firstIndex(of: lineEnding) ?? 0)
     }
 
     var encoding: TextEncodingKind { TextEncodingKind.allCases[max(0, encodingPopUp.indexOfSelectedItem)] }

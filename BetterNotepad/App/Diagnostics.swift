@@ -20,6 +20,7 @@ extension AppDelegate {
                 case "tabs": self.diagTabs(dir: env["BN_DIAG_OUT"] ?? "/tmp")
                 case "merge": self.diagMerge()
                 case "markdown": self.diagMarkdown(dir: env["BN_DIAG_OUT"] ?? "/tmp")
+                case "powershell": self.diagPowerShell(dir: env["BN_DIAG_OUT"] ?? "/tmp", file: env["BN_DIAG_FILE"] ?? "")
                 case "showcase": self.diagShowcase(out: env["BN_DIAG_OUT"] ?? "/tmp/bn.png", file: env["BN_DIAG_FILE"])
                 case "tabmove": self.diagTabMove()
                 case "print": self.diagPrint(out: env["BN_DIAG_OUT"] ?? "/tmp/bn.pdf")
@@ -375,6 +376,141 @@ extension AppDelegate {
     }
 
     /// Window with realistic content for the website screenshot.
+    /// Opens the script `file`, edits and saves copies of it in `dir`, and renders the window.
+    private func diagPowerShell(dir: String, file: String) {
+        guard let c = activeController, let window = c.window else { return }
+        window.setFrame(NSRect(x: 80, y: 120, width: 1000, height: 760), display: true)
+        var failures = 0
+        func check(_ label: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+            if !ok { failures += 1 }
+            print("DIAG \(ok ? "ok  " : "FAIL") \(label) \(ok ? "" : detail())")
+        }
+        func render(_ name: String) {
+            pump(0.4)
+            guard let v = window.contentView?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/" + name))
+        }
+        /// Colors kept while typing must equal coloring the whole script from scratch.
+        func colorsMatch(_ tab: EditorTab) -> Bool {
+            let live = NSAttributedString(attributedString: tab.textView.textStorage!)
+            tab.restyleAll()
+            return live.isEqual(to: tab.textView.textStorage!)
+        }
+        func bytes(_ url: URL) -> [UInt8] { (try? Data(contentsOf: url)).map { [UInt8]($0) } ?? [] }
+
+        // Appearance.
+        c.open(urls: [URL(fileURLWithPath: file)])
+        let shown = c.currentTab!
+        check("opens as PowerShell", shown.mode == .powerShell)
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            NSApp.appearance = NSAppearance(named: name)
+            render(name == .aqua ? "ps-light.png" : "ps-dark.png")
+        }
+        NSApp.appearance = nil
+
+        // Files keep their format; edits don't disturb it.
+        let base = URL(fileURLWithPath: dir)
+        let script = "function Test {\n    'a'\n}\n"
+        for encoding in TextEncodingKind.allCases {
+            for ending in [LineEnding.crlf, .lf] {
+                let url = base.appendingPathComponent("rt-\(encoding.rawValue)-\(ending.rawValue).ps1")
+                let text = encoding == .utf8 ? script : script + "# caf\u{E9}\n"
+                try? TextFileCodec.encode(text, encoding: encoding, lineEnding: ending)!.write(to: url)
+                let before = bytes(url)
+                c.open(urls: [url])
+                let tab = c.currentTab!
+                tab.textView.insertText("#", replacementRange: NSRange(location: 0, length: 0))
+                tab.textView.insertText("", replacementRange: NSRange(location: 0, length: 1))
+                check("still changed until saved", tab.isDirty)
+                try? tab.write(to: url)
+                check("round trip \(encoding.rawValue) \(ending.rawValue)", bytes(url) == before)
+                if encoding == .utf8, ending == .crlf {
+                    tab.textView.insertText("# caf\u{E9}\n", replacementRange: NSRange(location: 0, length: 0))
+                    try? tab.write(to: url)
+                    check("ASCII script gains a BOM with its first accent", Array(bytes(url).prefix(3)) == [0xEF, 0xBB, 0xBF])
+                }
+            }
+        }
+        let existing = base.appendingPathComponent("existing-utf8.ps1")
+        try? Data("# caf\u{E9}\r\n".utf8).write(to: existing)
+        c.open(urls: [existing])
+        c.currentTab!.textView.insertText("# \u{F1}\n", replacementRange: NSRange(location: 0, length: 0))
+        try? c.currentTab!.write(to: existing)
+        check("existing UTF-8 script stays without a BOM", bytes(existing).first == 35)
+
+        // Typing.
+        c.newTab(nil)
+        let tab = c.currentTab!
+        let tv = tab.textView
+        tab.chooseMode(.powerShell)
+        check("new script is UTF-8 with BOM and CRLF", tab.encoding == .utf8BOM && tab.lineEnding == .crlf)
+        func type(_ s: String) {
+            for ch in s {
+                if ch == "\n" { tv.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
+                else if ch == "\t" { tv.doCommand(by: #selector(NSResponder.insertTab(_:))) }
+                else { tv.insertText(String(ch), replacementRange: tv.selectedRange()) }
+            }
+        }
+        func reset(_ s: String = "") {
+            tv.insertText(s, replacementRange: NSRange(location: 0, length: tab.length))
+        }
+        type("function Get-Thing {\nparam($Name)\nGet-ChildItem |\nWhere-Object {\n$_.Length\n}")
+        check("typing indents", tab.text == "function Get-Thing {\n    param($Name)\n    Get-ChildItem |\n        Where-Object {\n            $_.Length\n        }", tab.text)
+        check("colors while typing", colorsMatch(tab))
+        reset(); type("if ($a) {}")
+        tv.setSelectedRange(NSRange(location: 9, length: 0)); type("\n1")
+        check("return between braces", tab.text == "if ($a) {\n    1\n}", tab.text)
+        reset(); type("if (1) {\n$h = @\"\n  text\nx }\n\"@\n}")
+        check("here-string is left alone", tab.text == "if (1) {\n    $h = @\"\n  text\nx }\n\"@\n}", tab.text)
+        check("colors after here-string", colorsMatch(tab))
+        reset("a\n  b\n"); tv.setSelectedRange(NSRange(location: 0, length: 5))
+        tab.toggleComment()
+        check("comment", tab.text == "# a\n#   b\n", tab.text)
+        tab.toggleComment()
+        check("uncomment", tab.text == "a\n  b\n", tab.text)
+        tab.shiftLines(outdent: false)
+        check("indent", tab.text == "    a\n      b\n", tab.text)
+        tab.shiftLines(outdent: true)
+        check("outdent", tab.text == "a\n  b\n", tab.text)
+        reset("if ($x) {\nGet-Date   \n}\n"); tv.setSelectedRange(NSRange(location: 14, length: 0))
+        // The whole test runs in one event, so give formatting an undo step of its own.
+        tab.tabUndoManager.removeAllActions()
+        check("format changes a messy script", tab.formatScript())
+        check("format result", tab.text == "if ($x) {\n    Get-Date\n}\n", tab.text)
+        check("caret stays in its word", tv.selectedRange() == NSRange(location: 18, length: 0), "\(tv.selectedRange())")
+        check("format again changes nothing", !tab.formatScript())
+        tv.undo(nil)
+        check("undo format", tab.text == "if ($x) {\nGet-Date   \n}\n", tab.text)
+        check("colors after undo", colorsMatch(tab))
+
+        // Random edits: live colors must always equal a full recolor.
+        let pieces = ["\"", "'", "@\"\n", "\n\"@", "<#", "#>", "#", "$x", "{", "}", "(", ")", "\n", " ", "if", "-eq", "$(", "`", "Get-X ", "[int]", "|"]
+        var seed: UInt64 = 42
+        func random(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(max(n, 1))) }
+        reset(shown.nsText.substring(to: min(shown.length, 1500)))
+        var mismatches = 0
+        for _ in 0..<400 {
+            let at = random(tab.length)
+            let cut = random(3) == 0 ? min(random(12), tab.length - at) : 0
+            tv.textStorage!.replaceCharacters(in: NSRange(location: at, length: cut), with: pieces[random(pieces.count)])
+            if !colorsMatch(tab) { mismatches += 1 }
+        }
+        check("400 random edits keep colors right", mismatches == 0, "\(mismatches) wrong")
+
+        // The mode survives a relaunch.
+        let snapshot = shown.snapshot()
+        let again = EditorTab(id: UUID())
+        check("session keeps the mode", again.restore(from: snapshot) && again.mode == .powerShell)
+
+        // Opening the Markdown and plain modes again.
+        tab.chooseMode(.markdown)
+        check("markdown mode", tab.markdownEnabled && tab.powerShellCode.tokens.isEmpty)
+        tab.chooseMode(.plain)
+        check("plain mode", tab.mode == .plain)
+        print("DIAG powershell failures: \(failures)")
+    }
+
     private func diagShowcase(out: String, file: String?) {
         guard let c = activeController, let window = c.window else { return }
         window.setFrame(NSRect(x: 100, y: 200, width: 1080, height: 520), display: true)

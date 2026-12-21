@@ -9,8 +9,8 @@ final class StatusModel: ObservableObject {
     @Published var zoom = "100%"
     @Published var lineEnding = LineEnding.lf
     @Published var encoding = TextEncodingKind.utf8
-    @Published var isMarkdown = false
-    var onChooseMarkdown: ((Bool) -> Void)?
+    @Published var mode = DocumentMode.plain
+    var onChooseMode: ((DocumentMode) -> Void)?
 
     var onChooseLineEnding: ((LineEnding) -> Void)?
     var onChooseEncoding: ((TextEncodingKind) -> Void)?
@@ -37,14 +37,13 @@ struct StatusBarView: View {
                 separator
                 Menu {
                     Picker("Format", selection: Binding(
-                        get: { model.isMarkdown },
-                        set: { model.onChooseMarkdown?($0) })) {
-                        Text("Plain Text").tag(false)
-                        Text("Markdown").tag(true)
+                        get: { model.mode },
+                        set: { model.onChooseMode?($0) })) {
+                        ForEach(DocumentMode.allCases, id: \.self) { Text($0.displayName).tag($0) }
                     }
                     .pickerStyle(.inline)
                 } label: {
-                    Text(model.isMarkdown ? "Markdown" : "Plain Text")
+                    Text(model.mode.displayName)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .contentShape(Rectangle())
@@ -54,7 +53,7 @@ struct StatusBarView: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .padding(.horizontal, 8)
-                .help("Show this tab as plain text or with Markdown formatting (⇧⌘M)")
+                .help("Show this tab as plain text, with Markdown formatting or as a PowerShell script")
                 separator
                 Menu {
                     Picker("Line Endings", selection: Binding(

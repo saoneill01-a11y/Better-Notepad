@@ -20,6 +20,10 @@ check for updates automatically.
 - Markdown: `.md` files show formatting right in the editor (headings, bold, italic, lists, checklists, links,
   code) with the symbols faded, a formatting toolbar (⌘B, ⌘I, ⌘K…), lists that continue on Return, clickable
   checkboxes, and an optional live preview beside the text (⌥⌘P). Files stay plain Markdown.
+- PowerShell: `.ps1`, `.psm1` and `.psd1` files open with syntax colors, keep their Windows encoding and line endings,
+  and get automatic indenting. **Format → Format Script** (⌥⌘I) re-indents a script and trims trailing spaces without
+  touching strings, here-strings or block comments. New scripts are saved as UTF-8 with BOM and CRLF, which Windows
+  PowerShell 5.1 reads correctly.
 - Find & Replace (match case, whole word), Go to Line, Insert Time/Date (F5)
 - Keeps each file's encoding and line endings; change either from the status bar or in Save As
 - Print and Page Setup, word wrap, optional line numbers, zoom (keys or pinch), spell check
@@ -41,9 +45,11 @@ BetterNotepad/
              (encoding & line-ending codec), LineIndex (incremental line table), TextSearch, RecentFiles
   Editor/    EditorTab (one document), NotepadTextView (margin line selection, context menu, spelling),
              LineNumberRulerView (gutter), MarkdownStyler (in-editor formatting), MarkdownCommands
-             (toolbar actions, list continuation), MarkdownPreview (HTML renderer + WKWebView pane)
+             (toolbar actions, list continuation), MarkdownPreview (HTML renderer + WKWebView pane),
+             PowerShellLexer (tokenizer), PowerShellStyler (colors), PowerShellFormatter (re-indenting),
+             PowerShellCommands (editing help)
   Window/    MainWindowController (one window: tabs, file actions, find/replace, printing), PrintRenderer
-  Views/     TabBarView, FindBarView, StatusBarView, SettingsView (SwiftUI), Theme (light/dark colours)
+  Views/     TabBarView, FindBarView, StatusBarView, SettingsView (SwiftUI), Theme (light/dark colors)
 ```
 
 ## Build and run
@@ -103,6 +109,9 @@ Save / Don't Save / Cancel for tabs with unsaved changes.
 | Bold / Italic / Strikethrough / Code / Link | ⌘B / ⌘I / ⇧⌘X / ⌘E / ⌘K |
 | Heading 1–3 / Normal text | ⌥⌘1–3 / ⌥⌘0 |
 | Bulleted / Numbered list / Checklist / Quote | ⇧⌘8 / ⇧⌘7 / ⇧⌘9 / ⇧⌘' |
+| Format PowerShell script | ⌥⌘I |
+| Comment / uncomment script lines | ⌘/ |
+| Indent / outdent script lines | ⌘] / ⌘[, or Tab / ⇧Tab |
 | Settings | ⌘, |
 
 Click in the left margin (or the line-number gutter) to select a line; drag to select several;
